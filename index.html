@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>維他命接接樂</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 20px 12px;
+      background: #f5f0df;
+      color: #234b36;
+      font-family: Arial, sans-serif;
+      text-align: center;
+      overflow-x: hidden;
+    }
+
+    h1 {
+      margin: 8px 0;
+      font-size: 30px;
+      color: #234b36;
+    }
+
+    .subtitle {
+      margin-bottom: 16px;
+      color: #607765;
+      font-size: 14px;
+    }
+
+    .game-container {
+      width: 100%;
+      max-width: 600px;
+      margin: 0 auto;
+    }
+
+    .status {
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+      padding: 12px;
+      background: #ffffff;
+      border: 2px solid #315b40;
+      border-radius: 12px;
+      font-size: 17px;
+      font-weight: bold;
+    }
+
+    .status span {
+      white-space: nowrap;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      background: #fffaf0;
+      border: 3px solid #315b40;
+      border-radius: 12px;
+      touch-action: none;
+    }
+
+    .buttons {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    button {
+      padding: 11px 22px;
+      border: none;
+      border-radius: 8px;
+      background: #315b40;
+      color: white;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #467653;
+    }
+
+    button:focus-visible {
+      outline: 3px solid #d49b35;
+      outline-offset: 3px;
+    }
+
+    .instructions {
+      margin: 16px auto;
+      line-height: 1.8;
+      color: #526c58;
+      font-size: 14px;
+    }
+
+    @media (max-width: 400px) {
+      body {
+        padding: 12px 8px;
+      }
+
+      h1 {
+        font-size: 25px;
+      }
+
+      .status {
+        padding: 9px 4px;
+        font-size: 14px;
+      }
+
+      button {
+        padding: 10px 16px;
+        font-size: 14px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <h1>💊 維他命接接樂</h1>
+  <div class="subtitle">接住維他命，躲開細菌！挑戰最高分數！</div>
+
+  <div class="game-container">
+
+    <div class="status">
+      <span>分數：<span id="score">0</span></span>
+      <span>生命：<span id="lives">❤️❤️❤️</span></span>
+    </div>
+
+    <canvas id="gameCanvas" width="600" height="500"></canvas>
+
+    <div class="buttons">
+      <button id="startBtn">開始遊戲</button>
+      <button id="pauseBtn">暫停</button>
+      <button id="restartBtn">重新開始</button>
+    </div>
+
+    <div class="instructions">
+      電腦：← → 或 A、D 移動，P 暫停<br>
+      手機：用手指在遊戲畫面左右拖曳<br>
+      🔴 普通維他命 +1 分　🟡 金色維他命 +3 分<br>
+      🦠 碰到細菌會扣除 1 點生命值
+    </div>
+
+  </div>
+
+<script>
+"use strict";
+
+/* =========================================
+   CONFIG：遊戲可調整數值集中管理
+   ========================================= */
+
+const CONFIG = {
+
+  // 畫布尺寸
+  WIDTH: 600,
+  HEIGHT: 500,
+
+  // 玩家藥盒設定
+  PLAYER_WIDTH: 85,
+  PLAYER_HEIGHT: 48,
+  PLAYER_SPEED: 420,
+
+  // 掉落物設定
+  ITEM_SIZE: 30,
+  INITIAL_FALL_SPEED: 150,
+  FALL_SPEED_INCREASE: 50,
+
+  // 每隔幾分增加掉落速度
+  SCORE_STEP: 10,
+
+  // 生成物品的時間間隔（秒）
+  SPAWN_INTERVAL: 0.2,
+
+  // 金色維他命出現機率
+  GOLD_CHANCE: 0.25,
+
+  // 細菌出現機率
+  BACTERIA_CHANCE: 0.25,
+
+  // 初始生命值
+  INITIAL_LIVES: 5,
+
+  // 遊戲總時間（秒）
+  GAME_TIME: 30,
+
+  // 玩家與物品的碰撞範圍調整
+  COLLISION_PADDING: 5,
+
+  // 背景顏色
+  BACKGROUND: "#fffaf0",
+
+  // 藥盒顏色
+  PLAYER_COLOR: "#28583b"
+};
+
+
+/* =========================================
+   取得 HTML 與 Canvas 元素
+   ========================================= */
+
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+const scoreElement = document.getElementById("score");
+const livesElement = document.getElementById("lives");
+
+const startBtn = document.getElementById("startBtn");
+const pauseBtn = document.getElementById("pauseBtn");
+const restartBtn = document.getElementById("restartBtn");
+
+
+/* =========================================
+   遊戲狀態
+   ========================================= */
+
+let player;
+let items = [];
+
+let score = 0;
+let lives = CONFIG.INITIAL_LIVES;
+
+let gameState = "ready";
+// ready：尚未開始
+// playing：遊戲進行中
+// paused：暫停
+// gameover：遊戲結束
+
+let remainingTime = CONFIG.GAME_TIME;
+
+let lastTime = 0;
+let spawnTimer = 0;
+
+let animationId = null;
+
+let keys = {
+  left: false,
+  right: false
+};
+
+// 記錄觸控位置
+let touchX = null;
+
+
+/* =========================================
+   初始化遊戲
+   ========================================= */
+
+function resetGame() {
+
+  player = {
+    x: (CONFIG.WIDTH - CONFIG.PLAYER_WIDTH) / 2,
+    y: CONFIG.HEIGHT - CONFIG.PLAYER_HEIGHT - 15,
+    width: CONFIG.PLAYER_WIDTH,
+    height: CONFIG.PLAYER_HEIGHT
+  };
+
+  items = [];
+
+  score = 0;
+  lives = CONFIG.INITIAL_LIVES;
+
+  remainingTime = CONFIG.GAME_TIME;
+
+  spawnTimer = 0;
+  lastTime = 0;
+
+  touchX = null;
+
+  keys.left = false;
+  keys.right = false;
+
+  updateStatus();
+
+  draw();
+}
+
+
+/* =========================================
+   更新分數與生命值
+   ========================================= */
+
+function updateStatus() {
+
+  scoreElement.textContent = score;
+
+  livesElement.textContent =
+    "❤️".repeat(lives) + "🤍".repeat(CONFIG.INITIAL_LIVES - lives);
+
+}
+
+
+/* =========================================
+   產生掉落物
+   ========================================= */
+
+function spawnItem() {
+
+  const random = Math.random();
+
+  let type;
+
+  if (random < CONFIG.BACTERIA_CHANCE) {
+
+    type = "bacteria";
+
+  } else if (random < CONFIG.BACTERIA_CHANCE + CONFIG.GOLD_CHANCE) {
+
+    type = "gold";
+
+  } else {
+
+    type = "vitamin";
+
+  }
+
+  const size = CONFIG.ITEM_SIZE;
+
+  items.push({
+
+    x: Math.random() * (CONFIG.WIDTH - size),
+    y: -size,
+
+    width: size,
+    height: size,
+
+    type: type
+
+  });
+
+}
+
+
+/* =========================================
+   計算掉落速度
+   每得 10 分，速度增加
+   ========================================= */
+
+function getFallSpeed() {
+
+  const level = Math.floor(score / CONFIG.SCORE_STEP);
+
+  return CONFIG.INITIAL_FALL_SPEED +
+    level * CONFIG.FALL_SPEED_INCREASE;
+
+}
+
+
+/* =========================================
+   玩家移動
+   ========================================= */
+
+function movePlayer(deltaTime) {
+
+  // 鍵盤控制
+  if (keys.left) {
+
+    player.x -= CONFIG.PLAYER_SPEED * deltaTime;
+
+  }
+
+  if (keys.right) {
+
+    player.x += CONFIG.PLAYER_SPEED * deltaTime;
+
+  }
+
+  // 手機觸控控制
+  if (touchX !== null) {
+
+    player.x = touchX - player.width / 2;
+
+  }
+
+  // 限制玩家不能離開畫面
+  player.x = Math.max(
+    0,
+    Math.min(
+      CONFIG.WIDTH - player.width,
+      player.x
+    )
+  );
+
+}
+
+
+/* =========================================
+   碰撞判斷
+   ========================================= */
+
+function checkCollision(a, b) {
+
+  const padding = CONFIG.COLLISION_PADDING;
+
+  return (
+
+    a.x + padding < b.x + b.width &&
+    a.x + a.width - padding > b.x &&
+    a.y + padding < b.y + b.height &&
+    a.y + a.height - padding > b.y
+
+  );
+
+}
+
+
+/* =========================================
+   更新掉落物
+   ========================================= */
+
+function updateItems(deltaTime) {
+
+  const speed = getFallSpeed();
+
+  for (let i = items.length - 1; i >= 0; i--) {
+
+    const item = items[i];
+
+    item.y += speed * deltaTime;
+
+    // 判斷是否碰到玩家
+    if (checkCollision(player, item)) {
+
+      if (item.type === "vitamin") {
+
+        score += 1;
+
+      } else if (item.type === "gold") {
+
+        score += 3;
+
+      } else if (item.type === "bacteria") {
+
+        lives--;
+
+      }
+
+      items.splice(i, 1);
+
+      updateStatus();
+
+      // 生命值歸零
+      if (lives <= 0) {
+
+        endGame();
+
+        return;
+
+      }
+
+      continue;
+
+    }
+
+    // 掉出畫面就移除
+    if (item.y > CONFIG.HEIGHT) {
+
+      items.splice(i, 1);
+
+    }
+
+  }
+
+}
+
+
+/* =========================================
+   更新遊戲
+   ========================================= */
+
+function update(deltaTime) {
+
+  // 更新時間
+  remainingTime -= deltaTime;
+
+  if (remainingTime <= 0) {
+
+    remainingTime = 0;
+    endGame();
+
+    return;
+
+  }
+
+  movePlayer(deltaTime);
+
+  // 產生掉落物
+  spawnTimer += deltaTime;
+
+  if (spawnTimer >= CONFIG.SPAWN_INTERVAL) {
+
+    spawnTimer = 0;
+
+    spawnItem();
+
+  }
+
+  updateItems(deltaTime);
+
+}
+
+
+/* =========================================
+   繪製藥盒
+   ========================================= */
+
+function drawPlayer() {
+
+  const x = player.x;
+  const y = player.y;
+
+  // 藥盒主體
+  ctx.fillStyle = CONFIG.PLAYER_COLOR;
+
+  ctx.beginPath();
+
+  ctx.roundRect(
+    x,
+    y,
+    player.width,
+    player.height,
+    10
+  );
+
+  ctx.fill();
+
+  // 藥盒中間的白色十字
+  ctx.fillStyle = "#ffffff";
+
+  ctx.fillRect(
+    x + 34,
+    y + 12,
+    18,
+    5
+  );
+
+  ctx.fillRect(
+    x + 40,
+    y + 6,
+    6,
+    17
+  );
+
+  // 藥盒邊框
+  ctx.strokeStyle = "#193c29";
+  ctx.lineWidth = 3;
+
+  ctx.stroke();
+
+}
+
+
+/* =========================================
+   繪製普通維他命（紅白膠囊）
+   ========================================= */
+
+function drawVitamin(item) {
+
+  const x = item.x;
+  const y = item.y;
+
+  ctx.save();
+
+  ctx.translate(x + item.width / 2, y + item.height / 2);
+
+  ctx.rotate(-Math.PI / 4);
+
+  const w = 28;
+  const h = 13;
+
+  // 膠囊外框
+  ctx.fillStyle = "#ffffff";
+
+  ctx.beginPath();
+  ctx.roundRect(-w / 2, -h / 2, w, h, h / 2);
+  ctx.fill();
+
+  // 紅色半邊
+  ctx.save();
+
+  ctx.beginPath();
+  ctx.roundRect(-w / 2, -h / 2, w, h, h / 2);
+  ctx.clip();
+
+  ctx.fillStyle = "#e65c5c";
+  ctx.fillRect(-w / 2, -h / 2, w / 2, h);
+
+  ctx.restore();
+
+  ctx.strokeStyle = "#b94c4c";
+  ctx.lineWidth = 1.5;
+
+  ctx.beginPath();
+  ctx.roundRect(-w / 2, -h / 2, w, h, h / 2);
+  ctx.stroke();
+
+  ctx.restore();
+
+}
+
+
+/* =========================================
+   繪製金色維他命
+   ========================================= */
+
+function drawGold(item) {
+
+  const x = item.x + item.width / 2;
+  const y = item.y + item.height / 2;
+
+  ctx.fillStyle = "#e9b83f";
+
+  ctx.beginPath();
+  ctx.arc(x, y, 14, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = "#b17b17";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // 星星符號
+  ctx.fillStyle = "#fff6c9";
+  ctx.font = "bold 17px Arial";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  ctx.fillText("★", x, y);
+
+}
+
+
+/* =========================================
+   繪製細菌
+   ========================================= */
+
+function drawBacteria(item) {
+
+  const x = item.x + item.width / 2;
+  const y = item.y + item.height / 2;
+
+  // 細菌身體
+  ctx.fillStyle = "#65a96b";
+
+  ctx.beginPath();
+  ctx.arc(x, y, 12, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 細菌突起
+  for (let i = 0; i < 8; i++) {
+
+    const angle = i * Math.PI / 4;
+
+    const x1 = x + Math.cos(angle) * 10;
+    const y1 = y + Math.sin(angle) * 10;
+
+    const x2 = x + Math.cos(angle) * 16;
+    const y2 = y + Math.sin(angle) * 16;
+
+    ctx.strokeStyle = "#438b50";
+    ctx.lineWidth = 3;
+
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+  }
+
+  // 眼睛
+  ctx.fillStyle = "#ffffff";
+
+  ctx.beginPath();
+  ctx.arc(x - 4, y - 3, 3, 0, Math.PI * 2);
+  ctx.arc(x + 4, y - 3, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#234b36";
+
+  ctx.beginPath();
+  ctx.arc(x - 4, y - 3, 1.5, 0, Math.PI * 2);
+  ctx.arc(x + 4, y - 3, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+
+}
+
+
+/* =========================================
+   繪製全部物品
+   ========================================= */
+
+function drawItems() {
+
+  items.forEach(item => {
+
+    if (item.type === "vitamin") {
+
+      drawVitamin(item);
+
+    } else if (item.type === "gold") {
+
+      drawGold(item);
+
+    } else if (item.type === "bacteria") {
+
+      drawBacteria(item);
+
+    }
+
+  });
+
+}
+
+
+/* =========================================
+   顯示遊戲狀態文字
+   ========================================= */
+
+function drawOverlay(title, subtitle) {
+
+  ctx.fillStyle = "rgba(245, 240, 223, 0.88)";
+  ctx.fillRect(0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  ctx.fillStyle = "#28583b";
+  ctx.font = "bold 38px Arial";
+
+  ctx.fillText(
+    title,
+    CONFIG.WIDTH / 2,
+    CONFIG.HEIGHT / 2 - 25
+  );
+
+  ctx.fillStyle = "#526c58";
+  ctx.font = "20px Arial";
+
+  ctx.fillText(
+    subtitle,
+    CONFIG.WIDTH / 2,
+    CONFIG.HEIGHT / 2 + 25
+  );
+
+}
+
+
+/* =========================================
+   繪製遊戲畫面
+   ========================================= */
+
+function draw() {
+
+  // 清除畫布
+  ctx.clearRect(
+    0,
+    0,
+    CONFIG.WIDTH,
+    CONFIG.HEIGHT
+  );
+
+  // 背景
+  ctx.fillStyle = CONFIG.BACKGROUND;
+
+  ctx.fillRect(
+    0,
+    0,
+    CONFIG.WIDTH,
+    CONFIG.HEIGHT
+  );
+
+  // 底部地面
+  ctx.fillStyle = "#dce8d7";
+
+  ctx.fillRect(
+    0,
+    CONFIG.HEIGHT - 5,
+    CONFIG.WIDTH,
+    5
+  );
+
+  // 畫出物品與玩家
+  drawItems();
+
+  drawPlayer();
+
+  // 遊戲狀態覆蓋層
+  if (gameState === "ready") {
+
+    drawOverlay(
+      "維他命接接樂",
+      "按下「開始遊戲」開始挑戰！"
+    );
+
+  }
+
+  if (gameState === "paused") {
+
+    drawOverlay(
+      "遊戲暫停",
+      "按 P 或暫停按鈕繼續遊戲"
+    );
+
+  }
+
+  if (gameState === "gameover") {
+
+    drawOverlay(
+      "遊戲結束！",
+      "最終分數：" + score + " 分"
+    );
+
+  }
+
+}
+
+
+/* =========================================
+   遊戲主迴圈
+   requestAnimationFrame
+   ========================================= */
+
+function gameLoop(timestamp) {
+
+  if (gameState !== "playing") {
+
+    animationId = null;
+    return;
+
+  }
+
+  if (!lastTime) {
+
+    lastTime = timestamp;
+
+  }
+
+  // 計算經過時間（秒）
+  let deltaTime = (timestamp - lastTime) / 1000;
+
+  lastTime = timestamp;
+
+  // 避免切換視窗後時間差過大
+  deltaTime = Math.min(deltaTime, 0.05);
+
+  update(deltaTime);
+
+  draw();
+
+  // 顯示剩餘時間
+  const minutes = Math.floor(remainingTime / 60);
+  const seconds = Math.floor(remainingTime % 60);
+
+  // 時間顯示在 Canvas 上方
+  ctx.fillStyle = "#28583b";
+  ctx.font = "bold 17px Arial";
+  ctx.textAlign = "left";
+
+  ctx.fillText(
+    "時間：" +
+    String(minutes).padStart(2, "0") +
+    ":" +
+    String(seconds).padStart(2, "0"),
+    15,
+    28
+  );
+
+  if (gameState === "playing") {
+
+    animationId = requestAnimationFrame(gameLoop);
+
+  }
+
+}
+
+
+/* =========================================
+   開始遊戲
+   ========================================= */
+
+function startGame() {
+
+  if (gameState === "playing") return;
+
+  if (gameState === "gameover") return;
+
+  gameState = "playing";
+
+  lastTime = 0;
+
+  if (animationId === null) {
+
+    animationId = requestAnimationFrame(gameLoop);
+
+  }
+
+}
+
+
+/* =========================================
+   暫停遊戲
+   ========================================= */
+
+function togglePause() {
+
+  if (gameState === "playing") {
+
+    gameState = "paused";
+
+    cancelAnimationFrame(animationId);
+    animationId = null;
+
+    draw();
+
+  } else if (gameState === "paused") {
+
+    startGame();
+
+  }
+
+}
+
+
+/* =========================================
+   遊戲結束
+   ========================================= */
+
+function endGame() {
+
+  gameState = "gameover";
+
+  if (animationId !== null) {
+
+    cancelAnimationFrame(animationId);
+    animationId = null;
+
+  }
+
+  draw();
+
+}
+
+
+/* =========================================
+   重新開始
+   ========================================= */
+
+function restartGame() {
+
+  if (animationId !== null) {
+
+    cancelAnimationFrame(animationId);
+    animationId = null;
+
+  }
+
+  gameState = "ready";
+
+  resetGame();
+
+}
+
+
+/* =========================================
+   鍵盤操作
+   ========================================= */
+
+document.addEventListener("keydown", function(event) {
+
+  const key = event.key.toLowerCase();
+
+  // 防止方向鍵捲動畫面
+  if (
+    key === "arrowleft" ||
+    key === "arrowright" ||
+    key === " "
+  ) {
+
+    event.preventDefault();
+
+  }
+
+  if (key === "arrowleft" || key === "a") {
+
+    keys.left = true;
+
+  }
+
+  if (key === "arrowright" || key === "d") {
+
+    keys.right = true;
+
+  }
+
+  if (key === "p") {
+
+    togglePause();
+
+  }
+
+});
+
+
+document.addEventListener("keyup", function(event) {
+
+  const key = event.key.toLowerCase();
+
+  if (key === "arrowleft" || key === "a") {
+
+    keys.left = false;
+
+  }
+
+  if (key === "arrowright" || key === "d") {
+
+    keys.right = false;
+
+  }
+
+});
+
+
+/* =========================================
+   手機觸控操作
+   ========================================= */
+
+// 將手機觸控座標換算成 Canvas 座標
+function getCanvasX(event) {
+
+  const rect = canvas.getBoundingClientRect();
+
+  return (
+    (event.clientX - rect.left) *
+    (CONFIG.WIDTH / rect.width)
+  );
+
+}
+
+
+// 手指按下
+canvas.addEventListener("pointerdown", function(event) {
+
+  if (gameState !== "playing") return;
+
+  event.preventDefault();
+
+  canvas.setPointerCapture(event.pointerId);
+
+  touchX = getCanvasX(event);
+
+});
+
+
+// 手指拖曳
+canvas.addEventListener("pointermove", function(event) {
+
+  if (gameState !== "playing") return;
+
+  if (event.buttons === 0 && event.pointerType === "mouse") return;
+
+  if (touchX === null && event.pointerType === "mouse") return;
+
+  event.preventDefault();
+
+  touchX = getCanvasX(event);
+
+});
+
+
+// 手指放開
+function releaseTouch() {
+
+  touchX = null;
+
+}
+
+canvas.addEventListener("pointerup", releaseTouch);
+canvas.addEventListener("pointercancel", releaseTouch);
+
+
+/* =========================================
+   按鈕事件
+   ========================================= */
+
+startBtn.addEventListener("click", startGame);
+
+pauseBtn.addEventListener("click", togglePause);
+
+restartBtn.addEventListener("click", restartGame);
+
+
+/* =========================================
+   初始化
+   ========================================= */
+
+resetGame();
+
+</script>
+
+</body>
+</html>
